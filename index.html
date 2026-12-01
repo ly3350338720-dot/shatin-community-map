@@ -344,30 +344,107 @@
             }
         });
         setBounds();
-        var searchControl = new L.Control.Search({
+var searchControl = new L.Control.Search({
             layer: layer__1,
             initial: false,
             hideMarkerOnCollapse: true,
             propertyName: 'name_zh',
             textPlaceholder: '輸入機構名稱...',
             firstTipSubmit: true,
-            delayType: 300,
+            delayType: 150,
             minLength: 1
         });
         map.addControl(searchControl);
 
-        // 修正手機端中文輸入法組字與虛擬鍵盤搜尋觸發
-        var searchInput = document.querySelector('.leaflet-control-search .search-input');
-        if (searchInput) {
-            searchInput.addEventListener('compositionend', function() {
-                searchInput.dispatchEvent(new Event('keyup'));
-            });
-        }
         if (typeof url === 'undefined') {
             document.getElementsByClassName('search-button')[0].className += ' fa fa-binoculars';
         } else {
             document.getElementsByClassName('search-button')[1].className += ' fa fa-binoculars';
         }
+
+        // ================= 修復手機端雙筒望遠鏡與放大鏡搜尋 =================
+        (function() {
+            // 1. 修復雙筒望遠鏡（機構名稱搜尋）：監聽手機 input 事件與 Enter 鍵
+            var layerSearchInput = document.querySelector('.leaflet-control-search:not(.leaflet-photon) .search-input');
+            if (layerSearchInput) {
+                layerSearchInput.setAttribute('enterkeyhint', 'search');
+                layerSearchInput.addEventListener('input', function() {
+                    var val = this.value.trim();
+                    if (val.length >= 1) {
+                        searchControl._fillRecordsCache();
+                        var records = searchControl._recordsCache;
+                        var matches = [];
+                        for (var key in records) {
+                            if (key.toLowerCase().indexOf(val.toLowerCase()) !== -1) {
+                                matches.push(key);
+                            }
+                        }
+                        if (matches.length > 0 && searchControl._tooltip) {
+                            searchControl._tooltip.innerHTML = '';
+                            matches.slice(0, 8).forEach(function(title) {
+                                var item = document.createElement('li');
+                                item.className = 'search-tip';
+                                item.textContent = title;
+                                item.addEventListener('click', function() {
+                                    layerSearchInput.value = title;
+                                    searchControl.searchText(title);
+                                    searchControl._hideTooltip();
+                                });
+                                searchControl._tooltip.appendChild(item);
+                            });
+                            searchControl._tooltip.style.display = 'block';
+                        }
+                    } else if (searchControl._tooltip) {
+                        searchControl._tooltip.style.display = 'none';
+                    }
+                });
+
+                layerSearchInput.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' || e.keyCode === 13) {
+                        e.preventDefault();
+                        var firstTip = document.querySelector('.leaflet-control-search:not(.leaflet-photon) .search-tip');
+                        if (firstTip) {
+                            firstTip.click();
+                        } else if (this.value.trim()) {
+                            searchControl.searchText(this.value.trim());
+                        }
+                        this.blur();
+                    }
+                });
+            }
+
+            // 2. 修復放大鏡（地址搜尋）：支援手機鍵盤搜尋鍵與自動補全「香港」
+            var addrInput = document.querySelector('.leaflet-photon input');
+            if (addrInput) {
+                addrInput.setAttribute('placeholder', '輸入香港地址或地標...');
+                addrInput.setAttribute('enterkeyhint', 'search');
+                addrInput.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' || e.keyCode === 13) {
+                        e.preventDefault();
+                        var q = this.value.trim();
+                        if (!q) return;
+                        var searchQuery = (q.indexOf('香港') === -1 && q.toLowerCase().indexOf('hong kong') === -1) ? (q + ' 香港') : q;
+                        fetch('https://nominatim.openstreetmap.org/search?format=geojson&addressdetails=1&limit=1&q=' + encodeURIComponent(searchQuery))
+                            .then(function(res) { return res.json(); })
+                            .then(function(data) {
+                                if (data && data.features && data.features.length > 0) {
+                                    var feat = data.features[0];
+                                    var coords = feat.geometry.coordinates;
+                                    var latlng = L.latLng(coords[1], coords[0]);
+                                    if (window._customAddrMarker) {
+                                        map.removeLayer(window._customAddrMarker);
+                                    }
+                                    window._customAddrMarker = L.marker(latlng).bindPopup(feat.properties.display_name || q).addTo(map).openPopup();
+                                    map.setView(latlng, 16);
+                                } else {
+                                    alert('找不到該地址，請嘗試輸入更完整的地標名稱（例如：火炭站、沙田大會堂）');
+                                }
+                            });
+                        this.blur();
+                    }
+                });
+            }
+        })();
 
         // ================= 營業時段即時篩選功能 =================
         (function() {
