@@ -364,80 +364,107 @@ var searchControl = new L.Control.Search({
 
      // ================= 終極修復：手機端機構搜尋與地址搜尋 =================
         (function() {
-            // --- 1. 修復雙筒望遠鏡（機構名稱搜尋）：直接從 layer__1 讀取資料，不依賴外掛私有函數 ---
+  // --- 1. 徹底修復雙筒望遠鏡（機構名稱搜尋）：獨立下拉清單，不受外掛舊事件干擾 ---
             var layerSearchBox = searchControl._container;
             var layerSearchInput = layerSearchBox.querySelector('.search-input');
-            var layerTooltip = layerSearchBox.querySelector('.search-tooltip');
+            var layerSearchBtn = layerSearchBox.querySelector('.search-button');
+            var oldTooltip = layerSearchBox.querySelector('.search-tooltip');
+            if (oldTooltip) {
+                oldTooltip.style.display = 'none';
+                oldTooltip.style.visibility = 'hidden';
+            }
 
-            if (layerSearchInput) {
-                layerSearchInput.setAttribute('enterkeyhint', 'search');
+            // 建立一個完全由我們控制的獨立下拉清單
+            var customTooltip = document.createElement('ul');
+            customTooltip.style.cssText = 'display:none; position:absolute; top:36px; left:0; width:260px; max-height:42vh; overflow-y:auto; background:#ffffff; border:1px solid #cccccc; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.25); list-style:none; margin:0; padding:0; z-index:3000;';
+            layerSearchBox.appendChild(customTooltip);
+            L.DomEvent.disableClickPropagation(layerSearchBox);
+            L.DomEvent.disableScrollPropagation(customTooltip);
 
-                // 直接在輸入框內加入觸控即時篩選
-                layerSearchInput.addEventListener('input', function() {
-                    var val = this.value.trim().toLowerCase();
-                    if (!layerTooltip) return;
-                    layerTooltip.innerHTML = '';
+            function renderCustomMatches() {
+                var val = layerSearchInput.value.trim().toLowerCase();
+                customTooltip.innerHTML = '';
+                if (val.length === 0) {
+                    customTooltip.style.display = 'none';
+                    return;
+                }
 
-                    if (val.length === 0) {
-                        layerTooltip.style.display = 'none';
-                        return;
-                    }
-
-                    var matchedFeatures = [];
-                    layer__1.eachLayer(function(l) {
-                        var nameZh = (l.feature.properties['name_zh'] || '').toString();
-                        var nameEn = (l.feature.properties['name_en'] || '').toString();
-                        if (nameZh.toLowerCase().indexOf(val) !== -1 || nameEn.toLowerCase().indexOf(val) !== -1) {
-                            matchedFeatures.push({ title: nameZh, layer: l });
-                        }
-                    });
-
-                    if (matchedFeatures.length > 0) {
-                        matchedFeatures.slice(0, 8).forEach(function(itemObj) {
-                            var li = document.createElement('li');
-                            li.className = 'search-tip';
-                            li.style.padding = '10px 12px';
-                            li.style.fontSize = '14px';
-                            li.style.borderBottom = '1px solid #eee';
-                            li.textContent = itemObj.title;
-
-                            // 同時支援觸控與點擊，直接飛過去並打開彈窗
-                            var selectAction = function(e) {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                layerSearchInput.value = itemObj.title;
-                                layerTooltip.style.display = 'none';
-                                layerSearchInput.blur();
-                                var latlng = itemObj.layer.getLatLng();
-                                map.setView(latlng, 17);
-                                setTimeout(function() {
-                                    itemObj.layer.openPopup();
-                                }, 200);
-                            };
-                            li.addEventListener('touchend', selectAction);
-                            li.addEventListener('click', selectAction);
-                            layerTooltip.appendChild(li);
-                        });
-                        layerTooltip.style.display = 'block';
-                    } else {
-                        var emptyLi = document.createElement('li');
-                        emptyLi.className = 'search-tip';
-                        emptyLi.style.padding = '10px 12px';
-                        emptyLi.style.color = '#888';
-                        emptyLi.textContent = '找不到相符機構';
-                        layerTooltip.appendChild(emptyLi);
-                        layerTooltip.style.display = 'block';
+                var matchedFeatures = [];
+                layer__1.eachLayer(function(l) {
+                    var nameZh = (l.feature.properties['name_zh'] || '').toString();
+                    var nameEn = (l.feature.properties['name_en'] || '').toString();
+                    if (nameZh.toLowerCase().indexOf(val) !== -1 || nameEn.toLowerCase().indexOf(val) !== -1) {
+                        matchedFeatures.push({ title: nameZh, layer: l });
                     }
                 });
 
+                if (matchedFeatures.length > 0) {
+                    matchedFeatures.slice(0, 10).forEach(function(itemObj) {
+                        var li = document.createElement('li');
+                        li.style.cssText = 'padding:10px 12px; font-size:14px; color:#222222; border-bottom:1px solid #eeeeee; cursor:pointer; background:#ffffff; line-height:1.4;';
+                        li.textContent = itemObj.title;
+
+                        var selectAction = function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            layerSearchInput.value = itemObj.title;
+                            customTooltip.style.display = 'none';
+                            layerSearchInput.blur();
+                            var latlng = itemObj.layer.getLatLng();
+                            map.setView(latlng, 17);
+                            setTimeout(function() {
+                                itemObj.layer.openPopup();
+                            }, 250);
+                        };
+                        li.addEventListener('touchend', selectAction);
+                        li.addEventListener('click', selectAction);
+                        customTooltip.appendChild(li);
+                    });
+                    customTooltip.style.display = 'block';
+                } else {
+                    var emptyLi = document.createElement('li');
+                    emptyLi.style.cssText = 'padding:10px 12px; font-size:14px; color:#888888; background:#ffffff;';
+                    emptyLi.textContent = '找不到相符機構';
+                    customTooltip.appendChild(emptyLi);
+                    customTooltip.style.display = 'block';
+                }
+            }
+
+            if (layerSearchInput) {
+                layerSearchInput.setAttribute('enterkeyhint', 'search');
+                // 攔截並阻止舊外掛的 keyup 搶奪清單
+                layerSearchInput.addEventListener('keyup', function(e) {
+                    e.stopImmediatePropagation();
+                    renderCustomMatches();
+                }, true);
+                layerSearchInput.addEventListener('input', renderCustomMatches);
+                layerSearchInput.addEventListener('focus', renderCustomMatches);
                 layerSearchInput.addEventListener('keydown', function(e) {
                     if (e.key === 'Enter' || e.keyCode === 13) {
                         e.preventDefault();
-                        var firstTip = layerTooltip ? layerTooltip.querySelector('.search-tip') : null;
-                        if (firstTip && firstTip.textContent !== '找不到相符機構') {
-                            firstTip.click();
+                        e.stopImmediatePropagation();
+                        var firstLi = customTooltip.querySelector('li');
+                        if (firstLi && firstLi.textContent !== '找不到相符機構') {
+                            firstLi.click();
                         }
                     }
+                }, true);
+            }
+
+            // 點擊地圖空白處時自動收起下拉清單
+            map.on('click', function() {
+                customTooltip.style.display = 'none';
+            });
+            if (layerSearchBtn) {
+                layerSearchBtn.addEventListener('click', function() {
+                    setTimeout(function() {
+                        if (layerSearchInput.style.display === 'none') {
+                            customTooltip.style.display = 'none';
+                        } else {
+                            layerSearchInput.focus();
+                            renderCustomMatches();
+                        }
+                    }, 50);
                 });
             }
 
